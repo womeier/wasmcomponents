@@ -45,6 +45,10 @@ let parse_wit_file filename =
 
 let parse_component_file filename =
   let input = read_binary_file filename in
+  if not (String.starts_with ~prefix:"\000asm\013\000\001\000" input) then (
+    print_endline "Parse error: invalid preamble: expected a WebAssembly component binary";
+    exit 1
+  );
   let chars = string_to_char_list input in
   match Component_binary_parser.run_parse_component_str chars with
   | Datatypes.Coq_inl _ ->

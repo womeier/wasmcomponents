@@ -21,9 +21,8 @@ CASES = [
     ("alias.wast", 162, True),
     ("func.wast", 127, False),
     ("func.wast", 138, False),
-    # Valid but unsupported syntax must fail rather than return placeholders.
-    ("func.wast", 3, False),
-    ("instantiate.wast", 3, False),
+    ("func.wast", 3, True),
+    ("instantiate.wast", 3, True),
 ]
 
 

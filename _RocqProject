@@ -2,12 +2,26 @@
 
 theories/wit_ast.v
 theories/component_ast.v
+theories/component_core_types.v
 theories/wit_parser.v
 theories/component_binary_parser.v
 theories/component_binary_parser_tests.v
 theories/component_execution.v
+theories/canonical_lifting.v
+theories/canonical_layout.v
+theories/component_memory.v
+theories/stateful_host.v
+theories/return_step.v
+theories/stateful_execution.v
 theories/component_execution_proofs.v
+theories/scalar_call_semantics.v
+theories/instantiation_semantics.v
 theories/examples/caller_provider_binary.v
+theories/examples/certirocq_bytes.v
+theories/examples/certirocq_parse.v
+theories/examples/certirocq_provider.v
+theories/examples/indirect_abi_semantics.v
+theories/examples/certirocq_caller.v
 theories/examples/caller_provider_example.v
 theories/extraction.v
 theories/component_values.v

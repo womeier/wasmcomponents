@@ -1,0 +1,4 @@
+build/
+*.wasm
+*.ir
+linked*.wat

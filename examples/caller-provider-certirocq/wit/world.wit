@@ -1,0 +1,6 @@
+package local:caller-provider;
+
+world wrapper-world {
+    use certirocq:abi/errors@0.1.0.{error};
+    export subtract: func(a: u64, b: u64) -> result<u64, error>;
+}

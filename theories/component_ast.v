@@ -11,15 +11,7 @@ From Stdlib Require Import String List NArith.
 Import ListNotations.
 From Wasm Require Import datatypes.
 
-(** * Core function type syntax
-
-    Core module types are not represented by this alias and are rejected by the
-    initial binary parser. Runtime instances are kept separate from syntax.
-
-    Rust: {{https://github.com/bytecodealliance/wasm-tools/blob/cdc92a8f2eb1ef8ec9dbc78fd09f80b96dee282c/crates/wit-component/src/ast.rs}}
-    Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Explainer.md#component-types}}
-    *)
-Definition core_type := function_type.
+From wasmcomponents Require Export component_core_types.
 
 (** ** Canonical string encodings
 
@@ -39,6 +31,12 @@ Inductive string_encoding :=
     Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Explainer.md#types}}
     *)
 Inductive component_valtype :=
+  | CVIndex : N -> component_valtype
+  | CVErrorContext
+  | CVMap : component_valtype -> component_valtype -> component_valtype
+  | CVFixedList : component_valtype -> N -> component_valtype
+  | CVStream : option component_valtype -> component_valtype
+  | CVFuture : option component_valtype -> component_valtype
   | CVBool
   | CVS8 | CVU8 | CVS16 | CVU16 | CVS32 | CVU32 | CVS64 | CVU64
   | CVF32 | CVF64
@@ -66,22 +64,6 @@ Record component_functype := {
   cf_results : list (string * component_valtype);
 }.
 
-(** ** Component type members
-
-    Named type declarations used in nested component and instance type graphs.
-
-    Rust: {{https://github.com/bytecodealliance/wasm-tools/blob/cdc92a8f2eb1ef8ec9dbc78fd09f80b96dee282c/crates/wit-component/src/ast.rs}}
-    Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Explainer.md#type-definitions}}
-    *)
-Inductive component_typedef :=
-  | CTD : string -> component_type -> component_typedef
-
-with component_type :=
-  | CTFunc : component_functype -> component_type
-  | CTComponent : list component_typedef -> component_type
-  | CTInstance : list component_typedef -> component_type
-  | CTResource : option funcidx -> option funcidx -> component_type.
-
 (** ** Import/export sort
 
     Sort tags for the component import/export and aliasing operations.
@@ -90,25 +72,69 @@ with component_type :=
     Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Explainer.md#component-imports-and-exports}}
     *)
 Inductive sort :=
-  | SortCoreFunc | SortCoreTable | SortCoreMemory | SortCoreGlobal
+  | SortCoreTag | SortCoreFuncExact | SortCoreFunc | SortCoreTable | SortCoreMemory | SortCoreGlobal
   | SortCoreType | SortCoreModule | SortCoreInstance
   | SortFunc | SortValue | SortType | SortComponent | SortInstance.
 
 (** ** Canonical ABI options and operations
 
-    Per-function lowering/lifting options from the canonical ABI and the canonical
-    ABI operations that consume them.
+    Synchronous and async canonical operations. The pinned reader's proposal
+    opcodes each have a separate constructor with the decoded immediates.
 
-    Rust: {{https://github.com/bytecodealliance/wasm-tools/blob/cdc92a8f2eb1ef8ec9dbc78fd09f80b96dee282c/crates/wit-component/src/ast.rs}}
-    Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Explainer.md#canonical-abi}}
+    Rust: {{https://github.com/bytecodealliance/wasm-tools/blob/cdc92a8f2eb1ef8ec9dbc78fd09f80b96dee282c/crates/wasmparser/src/readers/component/canonicals.rs}}
+    Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/CanonicalABI.md}}
     *)
 Inductive canon :=
   | CanonLift : funcidx -> list canonopt -> typeidx -> canon
   | CanonLower : funcidx -> list canonopt -> canon
+  | CanonResourceDropAsync : N -> canon
+  | CanonThreadSpawnRef : N -> canon
+  | CanonThreadSpawnIndirect : N -> N -> canon
+  | CanonThreadAvailableParallelism : canon
+  | CanonBackpressureInc : canon
+  | CanonBackpressureDec : canon
+  | CanonTaskReturn : option component_valtype -> list canonopt -> canon
+  | CanonTaskCancel : canon
+  | CanonContextGet : N -> canon
+  | CanonContextSet : N -> canon
+  | CanonThreadYield : bool -> canon
+  | CanonSubtaskDrop : canon
+  | CanonSubtaskCancel : bool -> canon
+  | CanonStreamNew : N -> canon
+  | CanonStreamRead : N -> list canonopt -> canon
+  | CanonStreamWrite : N -> list canonopt -> canon
+  | CanonStreamCancelRead : N -> bool -> canon
+  | CanonStreamCancelWrite : N -> bool -> canon
+  | CanonStreamDropReadable : N -> canon
+  | CanonStreamDropWritable : N -> canon
+  | CanonFutureNew : N -> canon
+  | CanonFutureRead : N -> list canonopt -> canon
+  | CanonFutureWrite : N -> list canonopt -> canon
+  | CanonFutureCancelRead : N -> bool -> canon
+  | CanonFutureCancelWrite : N -> bool -> canon
+  | CanonFutureDropReadable : N -> canon
+  | CanonFutureDropWritable : N -> canon
+  | CanonErrorContextNew : list canonopt -> canon
+  | CanonErrorContextDebugMessage : list canonopt -> canon
+  | CanonErrorContextDrop : canon
+  | CanonWaitableSetNew : canon
+  | CanonWaitableSetWait : bool -> N -> canon
+  | CanonWaitableSetPoll : bool -> N -> canon
+  | CanonWaitableSetDrop : canon
+  | CanonWaitableJoin : canon
+  | CanonThreadIndex : canon
+  | CanonThreadNewIndirect : N -> N -> canon
+  | CanonThreadSuspendToSuspended : bool -> canon
+  | CanonThreadSuspend : bool -> canon
+  | CanonThreadSuspendTo : bool -> canon
+  | CanonThreadUnsuspend : canon
+  | CanonThreadYieldToSuspended : bool -> canon
   | CanonResourceNew : typeidx -> canon
   | CanonResourceDrop : typeidx -> canon
   | CanonResourceRep : typeidx -> canon
 with canonopt :=
+  | CanonOptAsync | CanonOptGc | CanonOptCallback : N -> canonopt
+  | CanonOptCoreType : N -> canonopt
   | CanonOptMemory : memidx -> canonopt
   | CanonOptRealloc : funcidx -> canonopt
   | CanonOptPostReturn : funcidx -> canonopt
@@ -121,11 +147,12 @@ Inductive core_instance :=
   | CoreInstantiate : N -> list (string * N) -> core_instance
   | CoreFromExports : list (string * sort * N) -> core_instance.
 
-(** Component external type references. Unsupported value/resource bounds are
-    rejected by the initial parser rather than represented by dummy types.
+(** Component external type references, including value imports and abstract
+    resource bounds. [CTR SortType i] is an equality bound.
     Rust: wasmparser/src/readers/component/imports.rs
     Spec: design/mvp/Binary.md#import-definitions *)
 Inductive component_typeref :=
+  | CTRSubResource | CTRValue : component_valtype -> component_typeref
   | CTR : sort -> N -> component_typeref.
 
 (** Component instance definitions retain their argument names, sorts and indices.
@@ -142,6 +169,28 @@ Inductive alias :=
   | AliasCoreExport : sort -> N -> string -> alias
   | AliasExport : sort -> N -> string -> alias
   | AliasOuter : sort -> N -> N -> alias.
+
+(** ** Component type members
+
+    Named type declarations used in nested component and instance type graphs.
+
+    Rust: {{https://github.com/bytecodealliance/wasm-tools/blob/cdc92a8f2eb1ef8ec9dbc78fd09f80b96dee282c/crates/wasmparser/src/readers/component/types.rs}}
+    Spec: {{https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/Binary.md}}
+    *)
+Inductive component_typedef :=
+  | CTDDefine : component_type -> component_typedef
+  | CTDCore : core_type -> component_typedef
+  | CTDAlias : alias -> component_typedef
+  | CTDImport : string -> component_typeref -> component_typedef
+  | CTDExport : string -> component_typeref -> component_typedef
+
+with component_type :=
+  | CTDefined : component_valtype -> component_type
+  | CTAsyncFunc : component_functype -> component_type
+  | CTFunc : component_functype -> component_type
+  | CTComponent : list component_typedef -> component_type
+  | CTInstance : list component_typedef -> component_type
+  | CTResource : val_type -> option funcidx -> component_type.
 
 (** Imports, exports and start use component syntax, not core module syntax.
     Rust: wasmparser/src/readers/component/{imports,exports,start}.rs
@@ -165,6 +214,7 @@ Record start := {
 Inductive component : Type :=
   | Build_component : list component_decl -> component
 with component_decl : Type :=
+  | DeclCustom : string -> list byte -> component_decl
   | DeclCoreModule : module -> component_decl
   | DeclCoreInstance : core_instance -> component_decl
   | DeclCoreType : core_type -> component_decl

@@ -130,8 +130,12 @@ Example reject_unknown_option :
   finish parse_canon (bytes [1;0;0;1;255]) =
     inr "malformed or unsupported component declaration".
 Proof. reflexivity. Qed.
-Example reject_aggregate_type :
-  finish parse_component_type (bytes [114;0]) =
+Example record_field :
+  finish parse_component_type (bytes [114;1;1;120;121]) =
+    inl (CTDefined (CVRecord [("x",CVU32)])).
+Proof. reflexivity. Qed.
+Example truncated_record :
+  finish parse_component_type (bytes [114;1;1;120]) =
     inr "malformed or unsupported component declaration".
 Proof. reflexivity. Qed.
 Example reject_truncated_import :
@@ -146,4 +150,31 @@ Example reject_duplicate_start :
   run_parse_component (cbp_preamble ++
     mk_section 9 (bytes [0;0;0]) ++ mk_section 9 (bytes [0;0;0]))%list =
     inr "duplicate component start".
+Proof. vm_compute. reflexivity. Qed.
+
+Example nested_import_and_alias :
+  finish parse_component_type (bytes [65;2;3;0;1;114;3;1;2;3;2;1;64]) =
+  inl (CTComponent [CTDImport "r" CTRSubResource; CTDAlias (AliasOuter SortType 1 64)]).
+Proof. reflexivity. Qed.
+Example multibyte_index :
+  finish parse_component_type (bytes [112;192;0]) = inl (CTDefined (CVList (CVIndex 64))).
+Proof. reflexivity. Qed.
+Example reject_reserved_variant_byte :
+  finish parse_component_type (bytes [113;1;1;120;0;1]) =
+    inr "malformed or unsupported component declaration".
+Proof. reflexivity. Qed.
+Example future_read_options :
+  finish parse_canon (bytes [22;9;3;6;7;2;3;1]) =
+    inl (CanonFutureRead 9 [CanonOptAsync; CanonOptCallback 2; CanonOptMemory 1]).
+Proof. reflexivity. Qed.
+Example reject_bad_async_bool :
+  finish parse_canon (bytes [6;2]) = inr "malformed or unsupported component declaration".
+Proof. reflexivity. Qed.
+Example module_type_export :
+  finish parse_core_type (bytes [80;1;3;1;109;2;5;1;3]) =
+  inl (CoreModuleType [MExport "m" (EMemory (CoreLimits true false 1 (Some 3)) None)]).
+Proof. reflexivity. Qed.
+Example preserve_custom_payload :
+  run_parse_component (cbp_preamble ++ mk_section 0 (bytes [1;120;255;1]))%list =
+    inl (Build_component [DeclCustom "x" (bytes [255;1])]).
 Proof. vm_compute. reflexivity. Qed.

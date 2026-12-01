@@ -1,12 +1,72 @@
 # Concrete component interaction: scope and evidence
 
+## CertiRocq example
+
+`lift_result_correct` relates the executable synchronous result lifter to
+the inductive `result_representation` in both directions. Its rules correspond
+to `lift_flat_unsigned`, `lift_flat_variant` and the indirect branch of
+`lift_flat_values` (with `load_variant`) in the [pinned Canonical ABI](https://github.com/WebAssembly/component-model/blob/9a183e56f5c6cc3217895adf54cc4f62de4fa5c9/design/mvp/CanonicalABI.md).
+The indirect rule is specialized to the subtraction result layout.
+
+`binary_execution_conformance` is successful-execution soundness for the
+scalar profile: the input decodes to declarations admitting a `component_returns`
+derivation (instantiation, first matching export, boundary conversions and
+WasmCert reduction). Its import rule requires equality of component signatures.
+The theorem neither certifies the decoder against the binary grammar nor
+identifies executor failure with a spec trap.
+
+`lifted_call_abi` gives each successful `invoke_lifted` call a WasmCert
+reduction and a layout witness in the **final** store. `read_answer_spec`
+proves both directions for the 8-aligned, 16-byte result area: byte 0 selects
+the case and offset 8 holds either a little-endian `u64` or an error enum.
+`read_answer_failure` characterizes rejection by absence of a witness;
+`read_answer_frame` proves that preserving the selected bytes preserves the
+outcome. These statements describe the result reader, not the native copy
+between provider and caller memories.
+
+For the separate memory-free scalar executor, `component_call_derivation`
+combines fuel-independent instantiation rules with the scalar call judgment.
+Nested instances share a store but receive fresh environments. Core modules
+use WasmCert's `instantiate` relation via `interp_instantiate_imp_instantiate`.
+The rules share lookup, import matching and trampoline construction with the
+executor; the soundness theorem does not establish component validation or
+completeness. The stateful CertiRocq linker is outside this theorem.
+
+`examples/caller-provider-certirocq` uses a real CertiRocq-compiled subtraction
+provider with `componentize-formal`-generated interface, adapter, and component
+shell, connected to a separate forwarding caller. Its Rocq source arithmetic
+theorem proves subtraction modulo `2^63`; the boundary uses `u64`/core `i64`
+and returns `result<u64, error>`, rejecting inputs at least `2^63`.
+
+`testing/test_certirocq_execution.py` rebuilds the generated provider and checks
+the complete composed binary against `certirocq_bytes.v`.
+`certirocq_binary_parses` proves that `run_parse_component` succeeds on those
+bytes. `run_stateful_sound` proves that a successful fuel-bounded **core** call
+returns a store, frame and values reachable under WasmCert reduction. Retaining
+the final store is necessary because the result pointer refers to data written
+during the call. This theorem does not assert that `run` succeeds.
+
+The same test checks
+the direct and composed functions against a Python oracle. This is runtime
+evidence, **not** a compiled-code or component-composition proof. Its memory,
+globals, table, and indirect calls remain outside the restricted executor.
+
+Separately, `certirocq_caller.v` now contains four kernel-checked execution
+equations for `call_composed`, at fuel 600: `10 - 3`, `0 - 1`, a first
+argument of `2^63` with any second argument, and `(0, 2^63)`. It instantiates the parsed core modules with a
+fixture-specific linker and native indirect-result transfer helpers.
+`invoke_lifted_sound` connects a successful invocation to WasmCert reductions
+and a read from the final store. These equations do not cover all input
+pairs or establish that interpreting the component declarations produces that
+linker and transfer code.
+
 ## Implemented
 
 - Ordered component declaration syntax, distinct from WasmCert runtime instances.
-- Binary parsing of nested components, core modules, core/component instances,
-  instantiation arguments, exports, aliases (including outer targets), synchronous
-  primitive function signatures, import/export type indices, start declarations,
-  and synchronous canonical operations/options. Other syntax fails explicitly.
+- Binary parsing of the component declarations in the pinned wasm-tools corpus,
+  including nested type declarations, resources, async functions and canonical
+  builtins. Core interface types are represented separately from embedded core
+  modules, which still use WasmCert. Parsing is not semantic validation.
 - A restricted component executor with separate index spaces, named import/export
   resolution, shared-store core instantiation, and executable canonical `u32`
   lift/lower. Lowering allocates a separate WasmCert native trampoline.

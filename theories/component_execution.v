@@ -12,6 +12,7 @@ From mathcomp Require Import ssreflect ssrfun eqtype.
 From Wasm Require Import datatypes numerics operations memory_list host
   instantiation_func interpreter_ctx.
 From wasmcomponents Require Import component_ast component_binary_parser.
+From wasmcomponents Require Export canonical_lifting.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.
@@ -42,15 +43,23 @@ Definition lower_u32 (n : N) : option value :=
   if n <? 4294967296 then
     Some (VAL_num (VAL_int32 (Wasm_int.Int32.repr (Z.of_N n))))
   else None.
-Definition lift_u32 (v : value) : option N :=
-  match v with
-  | VAL_num (VAL_int32 n) => Some (Z.to_N (Wasm_int.Int32.unsigned n))
-  | _ => None end.
 Definition scalar_type (t : component_functype) : bool :=
   Nat.leb (List.length t.(cf_params)) 16 &&
   Nat.leb (List.length t.(cf_results)) 1 &&
   List.forallb (fun p => match snd p with CVU32 => true | _ => false end)
     (t.(cf_params) ++ t.(cf_results))%list.
+(** Component imports in the scalar profile require identical ordered,
+    named u32 fields. Flattening erases the names and cannot witness this. *)
+Fixpoint scalar_fields_match (xs ys : list (string * component_valtype)) : bool :=
+  match xs, ys with
+  | [], [] => true
+  | (n,CVU32)::xs', (m,CVU32)::ys' =>
+      String.eqb n m && scalar_fields_match xs' ys'
+  | _, _ => false end.
+Definition scalar_signature_matches (a b : component_functype) : bool :=
+  scalar_fields_match a.(cf_params) b.(cf_params) &&
+  scalar_fields_match a.(cf_results) b.(cf_results).
+
 Definition flatten_type (t : component_functype) : function_type :=
   Tf (List.map (fun _ => T_num T_i32) t.(cf_params))
      (List.map (fun _ => T_num T_i32) t.(cf_results)).
@@ -155,7 +164,7 @@ Definition exports_core (f : frame) : option core_exports :=
     | _ => None end) f.(f_inst).(inst_exports).
 Definition instantiate_core (s : store_record) (env : runtime_env)
   (d : core_instance) : option (store_record * core_exports) :=
-  match d with
+       match d with
   | CoreInstantiate idx args =>
       match index_item SortCoreModule idx env with
       | Some (RModule m) =>
@@ -192,7 +201,8 @@ Fixpoint instantiate_decls (fuel : nat) (s : store_record)
   | S fuel',d :: rest =>
     let step : option (store_record * runtime_env * function_exports) :=
       match d with
-      | DeclCoreModule m => Some (s,add_item SortCoreModule (RModule m) env,exports)
+       | DeclCoreModule m => Some (s,add_item SortCoreModule (RModule m) env,exports)
+       | DeclCustom _ _ => Some (s,env,exports)
       | DeclCoreInstance ci =>
           let? (s',es) := instantiate_core s env ci in
           Some (s',add_item SortCoreInstance (RCoreInstance es) env,exports)
@@ -203,7 +213,7 @@ Fixpoint instantiate_decls (fuel : nat) (s : store_record)
           let? f := named name imports in
           match index_item SortType idx env with
           | Some (RType ft) =>
-              if function_type_eqb (flatten_type ft) (flatten_type f.(scalar_signature))
+              if scalar_signature_matches ft f.(scalar_signature)
               then Some (s,add_item SortFunc (RFunc f) env,exports) else None
           | _ => None end
       | DeclInstance (ComponentInstantiate idx args) =>
